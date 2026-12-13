@@ -32,6 +32,8 @@ cd "$REPO"
 
 # cron's PATH is /usr/bin:/bin — node lives under ~/.nvm; pick the newest install
 NODE_BIN="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
+# petaluma-build: node is a tarball install under ~/.local/opt/node, not nvm
+[ -z "$NODE_BIN" ] && [ -x "$HOME/.local/opt/node/bin/node" ] && NODE_BIN="$HOME/.local/opt/node/bin"
 [ -n "$NODE_BIN" ] && export PATH="$NODE_BIN:$PATH"
 
 [ -f .key ] && . ./.key
