@@ -1154,6 +1154,8 @@ async function handleSignupPage(request: Request, env: Env): Promise<Response> {
   a { color:#1a73e8; }
   ol { padding-left:20px; margin:8px 0; }
   ol li { margin-bottom:6px; }
+  /* Honeypot: off-screen rather than display:none, which some bots skip */
+  .hp { position:absolute; left:-10000px; top:auto; width:1px; height:1px; overflow:hidden; }
 </style>
 </head>
 <body>
@@ -1172,6 +1174,10 @@ async function handleSignupPage(request: Request, env: Env): Promise<Response> {
 
 <form method="post" action="/create" id="signupForm">
   <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
+  <input type="hidden" name="_ts" value="${Date.now()}">
+  <div class="hp" aria-hidden="true">
+    <label>Website <input name="website" tabindex="-1" autocomplete="off"></label>
+  </div>
 
   <div class="card required">
     <label>Identity Type <span class="badge">Required</span></label>
@@ -1297,8 +1303,9 @@ async function handleSignup(request: Request, env: Env): Promise<Response> {
     return new Response("Email not configured", { status: 501 });
   }
 
-  // Per-IP rate limit
-  const ipLimit = parseInt(env.IP_LOGIN_RL_PER_HOUR || "10", 10);
+  // Per-IP rate limit. Signup's own budget: it used to share login's 10/hour,
+  // which the 2026-12 bot wave stayed under by spreading across 4 IPs.
+  const ipLimit = intFromEnv(env.IP_SIGNUP_RL_PER_HOUR, 3);
   const ipRateLimited = await checkIpRateLimit(request, env, "ip:signup", ipLimit);
   if (ipRateLimited) {
     return new Response("Too many requests. Please try again later.", {
@@ -1322,6 +1329,24 @@ async function handleSignup(request: Request, env: Env): Promise<Response> {
 
   if (!isValidEmail(email)) {
     return htmlError("Invalid Email", "Please provide a valid email address.", "/create");
+  }
+
+  // Bot traps. A tripped trap gets the normal response but writes nothing and
+  // sends no email, so the bot learns nothing and no stranger gets mail.
+  const trap = signupTrap(fd);
+  if (trap) {
+    console.log(`signup dropped: ${trap}`);
+    return htmlSuccess(SIGNUP_RESPONSE_TITLE, SIGNUP_RESPONSE_BODY, email);
+  }
+
+  // Per-network and worker-wide caps. These run BEFORE the existing-account
+  // lookup: a cap that only applied to new addresses would tell anyone on a
+  // capped network whether an email is already registered.
+  if (await signupCapReached(request, env)) {
+    return new Response("Too many requests. Please try again later.", {
+      status: 429,
+      headers: { "content-type": "text/plain", "retry-after": "3600" },
+    });
   }
 
   // Dual-read lookup: catches emails still indexed under a legacy sha256 key
@@ -2778,6 +2803,64 @@ function getClientIp(request: Request): string {
 async function hashIp(ip: string): Promise<string> {
   const hash = await sha256Hex(ip);
   return hash.slice(0, 16); // First 16 chars is enough for rate limiting
+}
+
+/**
+ * The network an IP belongs to, for limits that a bot can't dodge by rotating
+ * addresses: the IPv4 /24 or the IPv6 /48. Anything unparseable is returned
+ * as-is, so it still gets a (single, shared) bucket.
+ */
+function clientNetwork(ip: string): string {
+  const v4 = ip.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/i);
+  if (v4) return `${v4[1]}.${v4[2]}.${v4[3]}.0/24`;
+  if (!ip.includes(":")) return ip;
+  // Expand "::" so 2001:db8::1 and 2001:0db8:0:0::2 land in the same /48
+  const [head, tail] = ip.toLowerCase().split("::", 2);
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const groups = ip.includes("::")
+    ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t]
+    : h;
+  const prefix = groups.slice(0, 3).map(g => (parseInt(g, 16) || 0).toString(16));
+  while (prefix.length < 3) prefix.push("0");
+  return `${prefix.join(":")}::/48`;
+}
+
+const SIGNUP_MIN_FILL_MS = 1500;
+
+/**
+ * Bot traps for POST /create; returns why the submission was dropped, or null.
+ *  - honeypot: the off-screen "website" field, which people never see or fill
+ *  - timing:   the form's own render timestamp. A missing, malformed or future
+ *              value means the form was never loaded; under 1.5 s means it was
+ *              loaded by a script that submitted it immediately.
+ * Forgeable by a bot written for this form; the caps behind it still hold.
+ */
+function signupTrap(fd: FormData): string | null {
+  if (String(fd.get("website") || "").trim()) return "honeypot";
+  const ts = Number(String(fd.get("_ts") || ""));
+  const age = Date.now() - ts;
+  if (!Number.isFinite(ts) || ts <= 0 || age < 0) return "no-timestamp";
+  if (age < SIGNUP_MIN_FILL_MS) return "too-fast";
+  return null;
+}
+
+/**
+ * Signup caps beyond the per-IP limit: a daily cap per network (IPv4 /24 or
+ * IPv6 /48) and an hourly cap across the whole worker. The 2026-12 wave sent
+ * 144 signups from one /24; at 5/day that is at most 25 over its 5 days. The
+ * network is checked first so a capped network can't burn the global budget.
+ * KV counters, so abuse-dampening rather than exact (see incrWithTtl).
+ */
+async function signupCapReached(request: Request, env: Env): Promise<boolean> {
+  const now = new Date().toISOString();
+  const day = now.slice(0, 10).replace(/-/g, "");        // yyyymmdd
+  const hour = now.slice(0, 13).replace(/[-T:]/g, "");   // yyyymmddhh
+  const net = await hashIp(clientNetwork(getClientIp(request)));
+  const netCount = await incrWithTtl(env.ANCHOR_KV, `rl:net:signup:${net}:${day}`, 86400);
+  if (netCount > intFromEnv(env.NET_SIGNUP_RL_PER_DAY, 5)) return true;
+  const allCount = await incrWithTtl(env.ANCHOR_KV, `rl:signup:${hour}`, 3600);
+  return allCount > intFromEnv(env.SIGNUP_RL_PER_HOUR, 10);
 }
 
 // Check IP rate limit, returns error response if exceeded

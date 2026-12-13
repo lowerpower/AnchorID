@@ -149,7 +149,9 @@ All endpoints are protected with rate limiting to prevent abuse while maintainin
 
 | Endpoint | Limit | Scope | Purpose |
 |----------|-------|-------|---------|
-| `/create` | 10/hour | Per IP | Prevent spam accounts |
+| `/create` | 3/hour | Per IP | Prevent spam accounts |
+| `/create` | 5/day | Per IPv4 /24 or IPv6 /48 | Stop address-rotating bots |
+| `/create` | 10/hour | Worker-wide | Bound setup mail to unverified addresses |
 | `/login` | 10/hour | Per IP | Prevent enumeration |
 | `/login` | 3/hour | Per email | Prevent targeted attacks |
 | `/edit` | 30/hour | Per IP | Allow browsing, prevent scraping |

@@ -1,5 +1,5 @@
-import { env, SELF } from 'cloudflare:test';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { env, SELF, fetchMock } from 'cloudflare:test';
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import {
   createTestRequest,
   clearAllTestData,
@@ -1004,6 +1004,7 @@ describe('peppered email index', () => {
     fd.append('email', email);
     fd.append('name', 'Dup Attempt');
     fd.append('_csrf', csrf);
+    fd.append('_ts', String(Date.now() - 5000)); // past the signup timing trap
     const res = await SELF.fetch(createTestRequest('https://anchorid.net/create', {
       method: 'POST',
       headers: { 'Cookie': `anchor_csrf=${csrf}` },
@@ -1016,6 +1017,135 @@ describe('peppered email index', () => {
     expect(res.status).toBe(200);
     const peppered = await emailIndexHash(env as any, email);
     expect(await env.ANCHOR_KV.get(`email:${peppered}`)).toBe(uuid);
+  });
+});
+
+
+// ------------------ Signup abuse protection ------------------
+// 2026-12-07→11: a bot created 149 empty profiles (144 from one /24, spread
+// over 4 IPs to stay under the shared 10/hour per-IP limit), and every one
+// emailed a stranger. These lock the traps and caps added in response.
+
+describe('Signup abuse protection', () => {
+  const sent: string[] = [];
+
+  beforeAll(() => {
+    // Count every email the worker sends (vitest.config.mts points it at Resend)
+    fetchMock.activate();
+    fetchMock.disableNetConnect();
+    fetchMock.get('https://api.resend.com')
+      .intercept({ path: '/emails', method: 'POST' })
+      .reply(200, (opts) => { sent.push(String(opts.body)); return { id: 'test' }; })
+      .persist();
+  });
+  afterAll(() => fetchMock.deactivate());
+  beforeEach(() => { sent.length = 0; });
+
+  async function signup(o: { email: string; ip: string; ts?: number | null; website?: string }) {
+    const csrf = 'signup-guard-csrf';
+    const fd = new FormData();
+    fd.append('email', o.email);
+    fd.append('_csrf', csrf);
+    if (o.ts !== null) fd.append('_ts', String(o.ts ?? Date.now() - 5000));
+    if (o.website !== undefined) fd.append('website', o.website);
+    return SELF.fetch(createTestRequest('https://anchorid.net/create', {
+      method: 'POST',
+      headers: { 'Cookie': `anchor_csrf=${csrf}` },
+      body: fd,
+      ip: o.ip,
+    }));
+  }
+  const registered = async (email: string) =>
+    (await env.ANCHOR_KV.get(`email:${await emailIndexHash(env as any, email)}`)) !== null;
+
+  it('the form carries the honeypot and timestamp fields', async () => {
+    const html = await (await SELF.fetch('https://anchorid.net/create')).text();
+    expect(html).toMatch(/<input name="website" tabindex="-1" autocomplete="off">/);
+    expect(html).toMatch(/name="_ts" value="\d{13}"/);
+  });
+
+  it('a normal signup creates the profile and sends one email', async () => {
+    const res = await signup({ email: 'real-person@example.com', ip: '192.0.2.10' });
+    expect(res.status).toBe(200);
+    expect(await registered('real-person@example.com')).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('honeypot: a filled website field writes nothing and sends nothing', async () => {
+    const res = await signup({ email: 'victim1@example.com', ip: '192.0.2.11', website: 'https://spam.example' });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('Check Your Email'); // same page as a real signup
+    expect(await registered('victim1@example.com')).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('timing: a missing, future, or under-1.5 s form timestamp is dropped', async () => {
+    const cases = [
+      { email: 'victim2@example.com', ts: null },              // form never loaded
+      { email: 'victim3@example.com', ts: Date.now() },        // submitted instantly
+      { email: 'victim4@example.com', ts: Date.now() + 60_000 }, // forged future value
+    ];
+    for (const [i, c] of cases.entries()) {
+      const res = await signup({ ...c, ip: `192.0.2.${20 + i}` });
+      expect(res.status).toBe(200);
+      expect(await registered(c.email)).toBe(false);
+    }
+    expect(sent).toHaveLength(0);
+  });
+
+  it('per-IP: the 4th signup from one IP within an hour is refused', async () => {
+    for (let i = 1; i <= 3; i++) {
+      expect((await signup({ email: `ip-user${i}@example.com`, ip: '192.0.2.30' })).status).toBe(200);
+    }
+    const res = await signup({ email: 'ip-user4@example.com', ip: '192.0.2.30' });
+    expect(res.status).toBe(429);
+    expect(await registered('ip-user4@example.com')).toBe(false);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('per-network: the 6th signup from one /24 is refused, even from a fresh IP', async () => {
+    for (let i = 1; i <= 5; i++) {
+      expect((await signup({ email: `net-user${i}@example.com`, ip: `203.0.113.${i}` })).status).toBe(200);
+    }
+    expect((await signup({ email: 'net-user6@example.com', ip: '203.0.113.200' })).status).toBe(429);
+    expect(await registered('net-user6@example.com')).toBe(false);
+    // A neighbouring /24 is unaffected
+    expect((await signup({ email: 'net-user7@example.com', ip: '203.0.114.1' })).status).toBe(200);
+    expect(sent).toHaveLength(6);
+  });
+
+  it('per-network: IPv6 spellings of one /48 share a bucket', async () => {
+    const sameNet = ['2001:db8:1::1', '2001:db8:1::2', '2001:0db8:0001:0000::3', '2001:db8:1:ffff::4', '2001:db8:1:1:1:1:1:5'];
+    for (const [i, ip] of sameNet.entries()) {
+      expect((await signup({ email: `v6-user${i}@example.com`, ip })).status).toBe(200);
+    }
+    expect((await signup({ email: 'v6-user5@example.com', ip: '2001:0DB8:0001::6' })).status).toBe(429);
+    expect((await signup({ email: 'v6-user6@example.com', ip: '2001:db8:2::1' })).status).toBe(200);
+  });
+
+  it('worker-wide: signups stop once the hourly cap is reached', async () => {
+    // Seed this hour's counter (and the next, in case the test straddles it)
+    for (const t of [Date.now(), Date.now() + 60_000]) {
+      const hour = new Date(t).toISOString().slice(0, 13).replace(/[-T:]/g, '');
+      await env.ANCHOR_KV.put(`rl:signup:${hour}`, '10');
+    }
+    const res = await signup({ email: 'global-user@example.com', ip: '192.0.2.40' });
+    expect(res.status).toBe(429);
+    expect(await registered('global-user@example.com')).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('caps run before the account lookup: registered and new emails get the same 429', async () => {
+    await createMockProfile({ email: 'already-here@example.com' });
+    for (let i = 1; i <= 5; i++) {
+      await signup({ email: `filler${i}@example.com`, ip: `198.51.100.${i}` });
+    }
+    // Same /24, now capped. A cap applied after the lookup would answer 200
+    // for the registered address and 429 for the new one: an existence oracle.
+    const known = await signup({ email: 'already-here@example.com', ip: '198.51.100.50' });
+    const fresh = await signup({ email: 'brand-new@example.com', ip: '198.51.100.51' });
+    expect(known.status).toBe(429);
+    expect(fresh.status).toBe(429);
   });
 });
 

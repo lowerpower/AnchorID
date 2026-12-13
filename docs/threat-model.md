@@ -83,7 +83,9 @@ AnchorID explicitly does **not** provide:
 | `/resolve/<uuid>` | 300/hour | Per IP | Public endpoint, generous limit for search engines/aggregators |
 | `/claims/<uuid>` | 300/hour | Per IP | Public endpoint, allows verification services |
 | `/admin/login` | 5/hour | Per IP | Strict limit to prevent brute force attacks |
-| `/signup` | 10/hour | Per IP | Prevent spam account creation |
+| `/create` (signup) | 3/hour | Per IP | Prevent spam account creation (shared login's 10/hour until 2026-12) |
+| `/create` (signup) | 5/day | Per network (IPv4 /24, IPv6 /48) | A bot rotating addresses within one range still hits one bucket |
+| `/create` (signup) | 10/hour | Worker-wide | Bounds total setup mail sent to unverified addresses |
 | `/login` | 10/hour | Per IP | Prevent login enumeration attacks |
 | `/login` | 3/hour | Per email | Prevent targeted account enumeration |
 | `/edit` | 30/hour | Per IP | Allow legitimate browsing, prevent scraping |
@@ -94,7 +96,20 @@ AnchorID explicitly does **not** provide:
 | `/claim/verify` | 20/hour | Per IP | Prevent verification spam |
 | `/claim/verify` | 20/hour | Per UUID | Prevent verification hammering |
 
-Rate limits are enforced in KV with automatic TTL expiration (1 hour).
+Rate limits are enforced in KV with automatic TTL expiration (1 hour; the
+signup network cap uses a per-UTC-day key).
+
+**Signup abuse (2026-12)**: a bot created 149 empty profiles over 5 days, 144 of
+them from one /24, spread over 4 IPs to stay under the then-shared 10/hour
+per-IP limit. Every signup sends a setup email, so each one also mailed a
+stranger. In response, signup got its own limits (rows above) and two bot traps
+on `POST /create`: an off-screen honeypot field, and the form's render timestamp
+(a missing, future, or under-1.5 s value is rejected). A tripped trap gets the
+normal "Check your email" page, but no profile is written and no email is sent.
+The traps are forgeable by a bot written for this form; the caps are the
+backstop. The network and worker-wide caps run **before** the existing-account
+lookup, so a capped response says nothing about whether an address is
+registered.
 
 **Residual Risk**: Distributed attacks from many IPs can still cause elevated load. Cloudflare's infrastructure provides additional DDoS protection. Public endpoints (`/resolve`, `/claims`) have generous limits to accommodate legitimate use cases like search engines.
 
@@ -356,7 +371,9 @@ Consequences to plan around:
 
 Fixing this properly requires atomic state — a Durable Object per limit key, or
 the Cloudflare Workers rate-limiting binding. That is deferred until abuse
-justifies the added moving parts.
+justifies the added moving parts. (The 2026-12 signup wave peaked at 10
+signups an hour, slow enough that KV counters hold; a burst-parallel attack
+would not be.)
 
 The same KV property bounds the **email index** (`src/email-index.ts`): the
 peppered-hash migration, profile deletion, and signup each write several keys
