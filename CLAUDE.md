@@ -225,6 +225,8 @@ npx wrangler kv key put --remote --binding ANCHOR_KV "page:sitemap" --path ./src
 | `rl:claim:<uuid>` | Rate limit counter (claim creation) | 1 hour |
 | `rl:verify:<uuid>` | Rate limit counter (claim verification) | 1 hour |
 | `rl:ip:signup:<iphash>` | IP rate limit (signup) | 1 hour |
+| `rl:net:signup:<nethash>:<yyyymmdd>` | Network cap (signup; IPv4 /24 or IPv6 /48, hashed) | 1 day |
+| `rl:signup:<yyyymmddhh>` | Worker-wide hourly signup counter | 1 hour |
 | `rl:ip:login:<iphash>` | IP rate limit (login) | 1 hour |
 | `rl:ip:edit:<iphash>` | IP rate limit (edit page) | 1 hour |
 | `rl:ip:update:<iphash>` | IP rate limit (updates) | 1 hour |
@@ -258,6 +260,9 @@ npx wrangler kv key put --remote --binding ANCHOR_KV "page:sitemap" --path ./src
 | `IP_UPDATE_RL_PER_HOUR` | 60 | Max update submissions per IP/hour |
 | `IP_CLAIM_RL_PER_HOUR` | 30 | Max claim operations per IP/hour |
 | `IP_VERIFY_RL_PER_HOUR` | 20 | Max verification attempts per IP/hour |
+| `IP_SIGNUP_RL_PER_HOUR` | 3 | Max signups per IP/hour (shared IP_LOGIN's 10 until 2026-12) |
+| `NET_SIGNUP_RL_PER_DAY` | 5 | Max signups per IPv4 /24 or IPv6 /48 per UTC day |
+| `SIGNUP_RL_PER_HOUR` | 10 | Worker-wide signup cap per hour |
 | `CLAIM_RL_PER_HOUR` | 10 | Max claim operations per UUID/hour |
 | `VERIFY_RL_PER_HOUR` | 20 | Max verification attempts per UUID/hour |
 

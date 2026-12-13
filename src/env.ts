@@ -50,6 +50,11 @@ export interface Env {
   IP_CLAIM_RL_PER_HOUR?: string;   // default 30 (per IP for claim creation)
   IP_VERIFY_RL_PER_HOUR?: string;  // default 20 (per IP for claim verification)
   IP_ADMIN_LOGIN_RL_PER_HOUR?: string; // default 5 (per IP for admin login)
+  IP_SIGNUP_RL_PER_HOUR?: string;  // default 3 (per IP for signup; used to share IP_LOGIN's 10)
+
+  // Signup caps beyond per-IP (src/index.ts signupCapReached)
+  NET_SIGNUP_RL_PER_DAY?: string;  // default 5 (per IPv4 /24 or IPv6 /48 per UTC day)
+  SIGNUP_RL_PER_HOUR?: string;     // default 10 (worker-wide signups per hour)
 
   // Per-UUID rate limits for claims
   CLAIM_RL_PER_HOUR?: string;      // default 10 (per UUID for claim creation)

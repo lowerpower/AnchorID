@@ -28,6 +28,11 @@ export default defineWorkersConfig({
 						IP_UPDATE_RL_PER_HOUR: '10',
 						IP_CLAIM_RL_PER_HOUR: '5',
 						CLAIM_RL_PER_HOUR: '5',
+						// Signup limits at their production defaults (regressions.spec.ts
+						// "Signup abuse protection" counts against these exact values)
+						IP_SIGNUP_RL_PER_HOUR: '3',
+						NET_SIGNUP_RL_PER_DAY: '5',
+						SIGNUP_RL_PER_HOUR: '10',
 						// X claims: a token so the claim type is offered in the UI, and a
 						// zero hourly budget so verification always short-circuits before
 						// any real request reaches the X API.
