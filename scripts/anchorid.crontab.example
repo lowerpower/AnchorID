@@ -1,8 +1,9 @@
 # AnchorID recurring ops — crontab entries
 #
-# Install: crontab -e, paste the two job lines below (adjust the repo path).
+# Install: crontab -e, paste the three job lines below (adjust the repo path).
 # All the real logic lives in scripts/cron-run.sh, which:
-#   - fixes PATH for nvm-installed node (cron's PATH has neither node nor npm)
+#   - fixes PATH for node installed via nvm or as a tarball in ~/.local/opt/node
+#     (cron's PATH has neither node nor npm)
 #   - cds to the repo and sources .key (CLOUDFLARE_API_TOKEN for wrangler)
 #   - logs to <repo>/logs/<task>.log (this box's /var/log isn't user-writable)
 #   - on non-zero exit, emails mike@mycal.net through the mycal-style mailer
@@ -18,8 +19,9 @@
 #   - backup      → the 08-19 restore had to work from a March dump; a recent
 #                   backup would have carried the 4 login mappings it lost
 #
-# Cadence: pages:check daily (cheap: 13 reads), backup weekly (~4 min, 100+
-# reads — bulk get falls back to per-key). Backups land in backup/
+# Cadence: pages:check daily (cheap: 13 reads), backup weekly (~20 min at ~950
+# keys in Dec 2026 — bulk get falls back to one wrangler call per key, ~1.2 s
+# each, so runtime grows with the keyspace). Backups land in backup/
 # (gitignored). Copy them off-box, and keep them apart from the EMAIL_PEPPER
 # offline copy — together they weaken each other.
 
@@ -32,7 +34,7 @@
 # Monthly 1st 05:30 — "still alive" summary email (a dead crontab can't report
 # its own death, but a monthly mail that stops arriving can). Also flags a
 # pages:check older than 48h or a backup older than 8 days.
-30 5 1 * *  $REPO/scripts/cron-run.sh heartbeat
+30 5 1 * *  /home/mike/github/anchorid/scripts/cron-run.sh heartbeat
 
 # Optional monthly prune — keep the 12 newest backups (each ~250 KB today)
 # 30 4 1 * *  cd /home/mike/github/anchorid/backup && ls -1t kv-*.json | tail -n +13 | xargs -r rm --
