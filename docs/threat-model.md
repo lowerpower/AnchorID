@@ -99,10 +99,12 @@ AnchorID explicitly does **not** provide:
 Rate limits are enforced in KV with automatic TTL expiration (1 hour; the
 signup network cap uses a per-UTC-day key).
 
-**Signup abuse (2026-12)**: a bot created 149 empty profiles over 5 days, 144 of
-them from one /24, spread over 4 IPs to stay under the then-shared 10/hour
-per-IP limit. Every signup sends a setup email, so each one also mailed a
-stranger. In response, signup got its own limits (rows above) and two bot traps
+**Signup abuse (2026-12)**: a bot created about 207 empty profiles over 5 days
+(2026-12-07 → 12-11). The nightly purge of unverified profiles had already
+removed 58 when the wave was analyzed; of the 149 still in KV, 144 came from one
+/24, spread over 4 IPs to stay under the then-shared 10/hour per-IP limit. Every
+signup sends a setup email, so each one also mailed a stranger. None was ever
+verified, so the same purge clears the rest by 2026-12-17. In response, signup got its own limits (rows above) and two bot traps
 on `POST /create`: an off-screen honeypot field, and the form's render timestamp
 (a missing, future, or under-1.5 s value is rejected). A tripped trap gets the
 normal "Check your email" page, but no profile is written and no email is sent.

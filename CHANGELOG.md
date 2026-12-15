@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added - 2026-12-13
+
+#### Signup protection (PR #10)
+
+- 2026-12-07 → 12-11 a bot created about 207 empty profiles, mostly from one
+  /24 spread over 4 IPs, staying under the 10/hour per-IP limit signup borrowed
+  from login. Every signup mailed a setup link to a stranger; none was clicked
+- Signup now has its own limits: 3/hour per IP (`IP_SIGNUP_RL_PER_HOUR`),
+  5/day per IPv4 /24 or IPv6 /48 (`NET_SIGNUP_RL_PER_DAY`), and 10/hour
+  worker-wide (`SIGNUP_RL_PER_HOUR`). The network and worker-wide caps run
+  before the existing-account lookup, so a 429 says nothing about whether an
+  address is registered
+- Two bot traps on `POST /create`: an off-screen honeypot field and the form's
+  render timestamp (missing, future, or under 1.5 s is rejected). A tripped
+  trap gets the normal "Check your email" page, with no profile written and no
+  email sent
+- 9 regression tests (outbound mail counted with fetchMock); signup limits
+  pinned in `vitest.config.mts`. Deployed as Worker version `cec5ec00`
+- No manual cleanup needed: the Worker's nightly 02:00 UTC purge deletes
+  unverified profiles 5+ days old, the last of the wave on 2026-12-17
+
+### Fixed - 2026-12-13
+
+#### Cron jobs run again (PR #9)
+
+- The ops host moved, and on the new one node is a tarball install under
+  `~/.local/opt/node`, not nvm — under cron's bare PATH `scripts/cron-run.sh`
+  found no npm. It now falls back to that path. Crontab re-enabled 2026-12-13
+  (no runs since 2026-09-30); nightly pages:check passing since
+- `scripts/anchorid.crontab.example`: three job lines (heartbeat was missing),
+  heartbeat line no longer relies on `$REPO` (cron doesn't expand it), backup
+  runtime note corrected to ~20 min at ~950 keys
+
 ### Changed - 2026-09-15
 
 #### Honest plaintext-storage copy (admin form, signup form, privacy policy)

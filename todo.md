@@ -204,6 +204,14 @@ Security hardening complete as of 2026-01-24:
       outcome (identical on all paths — anti-enumeration preserved; regression
       test locks byte-identical unknown-email vs rate-limited bodies). Closes the
       trap that cost 40 minutes on 2026-08-22
+- [x] Signup protection (2026-12-13, PR #10, Worker `cec5ec00`): a bot made ~207
+      empty profiles 2026-12-07 → 12-11 (144 of the 149 analyzed from one /24,
+      4 IPs). Signup got its own limits — 3/h per IP, 5/day per /24 or /48,
+      10/h worker-wide (caps run before the account lookup) — plus a honeypot
+      and a 1.5 s timing trap. The junk clears itself via the nightly unverified
+      purge (last batch 2026-12-17). Offered and declined for now: deferred
+      profile creation (write only on link click) and Turnstile — revisit if a
+      wave gets past the caps
 
 ---
 
@@ -220,12 +228,25 @@ Security hardening complete as of 2026-01-24:
       Monthly heartbeat added 2026-09-15 (`a913a2b`, crontab: 1st 05:30): mails an
       ok/DEGRADED summary — flags pages:check >48h stale or newest backup >8d old —
       so a dead crontab shows up as a missing monthly email. Delivery live-tested.
+      Lapsed 2026-09-30 → 12-13 when ops moved hosts; re-enabled 2026-12-13 on
+      the new host with the `~/.local/opt/node` fallback (PR #9). pages:check
+      passing nightly since.
+
+- [ ] **Weekly cron backup failed 2026-12-13 04:00Z** — exit 1 after 18 min,
+      alert mailed, but no error in `logs/backup.log`. It started 4 min after a
+      manual backup finished. Suspect: the per-key fallback in
+      `scripts/backup-kv.sh` runs `wrangler kv key get … 2>/dev/null` under
+      `set -e`, so one failed get (e.g. a short-TTL `rl:`/`ip:` key expiring
+      between list and fetch) aborts the run silently. Next run Sun 2026-12-20
+      04:00Z
 
 - [ ] Periodic offline backup: `npm run backup` (`scripts/backup-kv.sh` — dumps
       every key to `backup/kv-<timestamp>.json`, restorable with
       `scripts/restore-from-backup.py`), or download `/admin/backup` (POST,
       profiles/claims/audit only) and store it offline, apart from the pepper.
-      Last taken: 2026-08-22 (106 keys, before the X claims merge).
+      Weekly by cron through 2026-09-27; newest 2026-12-13 (949 keys, taken by
+      hand — the signup wave grew the keyspace, and the per-key fallback now
+      takes ~20 min).
       The permanence promise currently rests on one KV namespace in one
       Cloudflare account — this is the disaster-recovery path for the data,
       as the offline pepper copy is for the index. Suggested cadence: monthly,
