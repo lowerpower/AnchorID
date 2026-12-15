@@ -19,9 +19,10 @@
 #   - backup      → the 08-19 restore had to work from a March dump; a recent
 #                   backup would have carried the 4 login mappings it lost
 #
-# Cadence: pages:check daily (cheap: 13 reads), backup weekly (~20 min at ~950
-# keys in Dec 2026 — bulk get falls back to one wrangler call per key, ~1.2 s
-# each, so runtime grows with the keyspace). Backups land in backup/
+# Cadence: pages:check daily (cheap: 13 reads), backup weekly (~12 s at 410
+# keys in Dec 2026 via bulk get, 100 keys per request; if bulk is ever
+# unusable it falls back to one wrangler call per key, ~1.2 s each, ~20 min at
+# ~950 keys — the log says why). Backups land in backup/
 # (gitignored). Copy them off-box, and keep them apart from the EMAIL_PEPPER
 # offline copy — together they weaken each other.
 

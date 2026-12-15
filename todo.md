@@ -232,25 +232,26 @@ Security hardening complete as of 2026-01-24:
       the new host with the `~/.local/opt/node` fallback (PR #9). pages:check
       passing nightly since.
 
-- [ ] **Weekly cron backup failed 2026-12-13 04:00Z** — exit 1 after 18 min,
+- [x] **Weekly cron backup failed 2026-12-13 04:00Z** — exit 1 after 18 min,
       alert mailed, but no error in `logs/backup.log`. Cause (from wrangler
       4.86's source): remote `kv key get` exits 1 on a 404, and the per-key loop
       ran it under `set -e` with stderr to /dev/null, so any key that expired or
       was deleted between list and fetch (or any transient API error) killed the
       run silently — reproduced offline. Bulk get had never worked either
       (wrangler appends "Success!" after the JSON; >100 keys per request).
-      Fixed 2026-12-15 in `scripts/backup-kv.sh`, tested against a fake
-      wrangler only. **Tick after the Sun 2026-12-20 04:00Z run**: check
-      `logs/backup.log` for `bulk get: N of N keys` (bulk now works) or the
-      logged reason it fell back
+      Fixed 2026-12-15 in `scripts/backup-kv.sh` (`092a5fa`). Verified the same
+      day with a manual prod run: `bulk get: 410 of 410 keys`, spot check
+      passed, 12 s (was ~20 min per-key). Cross-checked against the per-key
+      12-13 dump: 280/281 shared keys byte-identical (the 1 is a tombstone the
+      12-14 purge legitimately rewrote), all 29 verified profiles intact
 
 - [ ] Periodic offline backup: `npm run backup` (`scripts/backup-kv.sh` — dumps
       every key to `backup/kv-<timestamp>.json`, restorable with
       `scripts/restore-from-backup.py`), or download `/admin/backup` (POST,
       profiles/claims/audit only) and store it offline, apart from the pepper.
-      Weekly by cron through 2026-09-27; newest 2026-12-13 (949 keys, taken by
-      hand — the signup wave grew the keyspace, and the per-key fallback now
-      takes ~20 min).
+      Weekly by cron through 2026-09-27; cron re-enabled 2026-12-13, next run
+      Sun 2026-12-20. Newest 2026-12-15 (410 keys, taken by hand, ~12 s with
+      bulk get).
       The permanence promise currently rests on one KV namespace in one
       Cloudflare account — this is the disaster-recovery path for the data,
       as the offline pepper copy is for the index. Suggested cadence: monthly,
