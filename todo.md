@@ -245,13 +245,18 @@ Security hardening complete as of 2026-01-24:
       12-13 dump: 280/281 shared keys byte-identical (the 1 is a tombstone the
       12-14 purge legitimately rewrote), all 29 verified profiles intact
 
-- [ ] Periodic offline backup: `npm run backup` (`scripts/backup-kv.sh` — dumps
+- [x] Periodic offline backup: `npm run backup` (`scripts/backup-kv.sh` — dumps
       every key to `backup/kv-<timestamp>.json`, restorable with
       `scripts/restore-from-backup.py`), or download `/admin/backup` (POST,
       profiles/claims/audit only) and store it offline, apart from the pepper.
       Weekly by cron through 2026-09-27; cron re-enabled 2026-12-13, next run
       Sun 2026-12-20. Newest 2026-12-15 (410 keys, taken by hand, ~12 s with
       bulk get).
+      **Off-box since 2026-12-15:** the ops host's nightly NAS backup (a
+      script outside this repo, 11:23 UTC, pull-only, never deletes) now copies
+      `backup/` — the dumps only, never the repo's `.key`/`.env*` secrets — to
+      the Synology. First run copied all 10 dumps (3.27 MB), sizes verified.
+      The pepper stays in the password manager, off the NAS.
       The permanence promise currently rests on one KV namespace in one
       Cloudflare account — this is the disaster-recovery path for the data,
       as the offline pepper copy is for the index. Suggested cadence: monthly,
