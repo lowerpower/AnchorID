@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed - 2026-12-15
+
+#### `scripts/backup-kv.sh`: no more silent failures
+
+- The 2026-12-13 04:00Z cron backup exited 1 after 18 minutes with nothing in
+  the log. Remote `wrangler kv key get` exits 1 on a 404, and the per-key loop
+  ran it under `set -e` with stderr discarded, so one key expiring or being
+  deleted between list and fetch — or one transient API error — killed the run
+- A 404 is now skipped, and named in the output, when the key's listed
+  expiration has passed or a fresh listing no longer has it; other errors are
+  retried with backoff; a key that still cannot be read fails the run with its
+  error printed and no file written; the final key count is checked against the
+  listing, and the file is written atomically
+- Bulk get had never worked (wrangler prints "Success!" after the JSON, and
+  sends every key in one request where the API takes 100). It now runs in
+  batches of 100, and its results are used only if a `page:` and a `profile:`
+  value match single gets and no value comes back JSON-decoded; otherwise the
+  per-key path runs as before, with the reason logged
+
 ### Added - 2026-12-13
 
 #### Signup protection (PR #10)

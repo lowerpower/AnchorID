@@ -233,12 +233,16 @@ Security hardening complete as of 2026-01-24:
       passing nightly since.
 
 - [ ] **Weekly cron backup failed 2026-12-13 04:00Z** — exit 1 after 18 min,
-      alert mailed, but no error in `logs/backup.log`. It started 4 min after a
-      manual backup finished. Suspect: the per-key fallback in
-      `scripts/backup-kv.sh` runs `wrangler kv key get … 2>/dev/null` under
-      `set -e`, so one failed get (e.g. a short-TTL `rl:`/`ip:` key expiring
-      between list and fetch) aborts the run silently. Next run Sun 2026-12-20
-      04:00Z
+      alert mailed, but no error in `logs/backup.log`. Cause (from wrangler
+      4.86's source): remote `kv key get` exits 1 on a 404, and the per-key loop
+      ran it under `set -e` with stderr to /dev/null, so any key that expired or
+      was deleted between list and fetch (or any transient API error) killed the
+      run silently — reproduced offline. Bulk get had never worked either
+      (wrangler appends "Success!" after the JSON; >100 keys per request).
+      Fixed 2026-12-15 in `scripts/backup-kv.sh`, tested against a fake
+      wrangler only. **Tick after the Sun 2026-12-20 04:00Z run**: check
+      `logs/backup.log` for `bulk get: N of N keys` (bulk now works) or the
+      logged reason it fell back
 
 - [ ] Periodic offline backup: `npm run backup` (`scripts/backup-kv.sh` — dumps
       every key to `backup/kv-<timestamp>.json`, restorable with
